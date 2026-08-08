@@ -98,10 +98,14 @@ Same flow as Day 3's step 5 (Git folder + Apps UI, no CLI needed):
    up `mcp_server/app.yaml`).
 3. Deploy, then copy the app URL.
 
-### 3. Register as an external MCP + build the agent
+### 3. Connect the app to the agent
 
-See [`agent/agent_config.md`](agent/agent_config.md) for the exact
-registration steps, the tool list, and evaluation prompts, and
+Agent Bricks consumes app-hosted MCP servers **directly** (grant CAN_USE
+on the app and pick it in the tool picker) — AI Gateway MCP Services does
+not work for `*.databricksapps.com` hosts (blocked by a serverless
+network policy on the gateway side). See
+[`agent/agent_config.md`](agent/agent_config.md) for the exact
+connection steps, the tool list, and evaluation prompts, and
 [`agent/system_prompt.md`](agent/system_prompt.md) for the agent's system
 prompt (tool-selection rules, error handling, anti-hallucination
 guardrails).

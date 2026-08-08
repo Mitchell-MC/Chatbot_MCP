@@ -1,16 +1,23 @@
 # Agent Bricks configuration — Weather Prediction Agent
 
-## MCP server registration
+## Connecting the MCP server to the agent
 
-Following Day 3's README ("Register the MCP server as an external MCP"):
+Agent Bricks connects to MCP servers hosted as **Databricks Apps
+directly** — do *not* register the app through AI Gateway → MCP Services.
+(We verified the hard way: the gateway's serverless fetcher refuses
+`*.databricksapps.com` destinations — "denied because of serverless
+network policy" — regardless of the account egress policy. MCP Services
+is for third-party/external servers only.)
 
-1. Deploy `mcp_server/` as a Databricks App (see the project README), copy
-   its app URL.
-2. Workspace → **AI Gateway** → **MCPs** → **Add MCP** (streamable HTTP).
-   - Endpoint: `<weather-mcp app URL>`
-   - Name: `weather-prediction`
-3. Databricks introspects the server and lists the 5 tools below. Grant
-   the agent access via Unity Catalog permissions if prompted.
+1. Deploy `mcp_server/` as a Databricks App (see the project README).
+   Deployed: `https://weather-mcp-7474652845909285.aws.databricksapps.com`
+   (MCP endpoint at `/mcp`, no trailing slash).
+2. Make sure agent users have **CAN_USE** permission on the `weather-mcp`
+   app (Compute → Apps → weather-mcp → Permissions).
+3. In the Agent Bricks tool picker, choose the **MCP server / Databricks
+   App** source and select the `weather-mcp` app — Databricks introspects
+   it and lists the 5 tools below. (In the Supervisor Agent API this is
+   `create-tool` with tool type `app`.)
 
 ## Agent
 
