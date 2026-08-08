@@ -1,0 +1,13 @@
+command:
+  - "python"
+  - "weather_mcp_server.py"
+
+resources:
+  - name: requirements
+    source:
+      path: ./requirements.txt
+
+env:
+  # Precipitation-chance threshold (%) for the umbrella/travel tools.
+  - name: RAIN_THRESHOLD_PERCENT
+    value: "40"
