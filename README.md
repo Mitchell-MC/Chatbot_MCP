@@ -42,7 +42,11 @@ Same two-layer split as Day 3's `alpaca_mcp_server.py` / `alpaca_broker.py`:
 - `mcp_server/weather_client.py` — the **adapter** (the `alpaca_broker.py`
   role): owns every HTTP call, all parsing, WMO weather-code → text
   mapping, and raises typed exceptions (`LocationNotFoundError`,
-  `WeatherClientError`). No `requests` calls anywhere else.
+  `WeatherClientError`). No `requests` calls anywhere else. Resilience
+  built in: descriptive User-Agent, retry with exponential backoff on
+  transient failures (4xx fails fast), and a 10-minute in-process
+  geocode cache so repeated questions about the same city don't re-hit
+  the geocoder.
 - `mcp_server/weather_mcp_server.py` — the **FastMCP server**: thin
   `@mcp.tool` wrappers with Args/Returns docstrings, plus the derived
   prediction/recommendation logic. Every tool returns
@@ -56,11 +60,16 @@ Same two-layer split as Day 3's `alpaca_mcp_server.py` / `alpaca_broker.py`:
 
 | Tool | Signature | What it does |
 |---|---|---|
-| `get_current_weather` | `(location)` | Current temp, feels-like, humidity, precipitation, wind, conditions |
-| `get_forecast` | `(location, days=3)` | 1–16 day daily forecast: high/low, rain chance + total, wind |
+| `get_current_weather` | `(location, units="imperial")` | Current temp, feels-like, humidity, precipitation, wind, conditions |
+| `get_forecast` | `(location, days=3, units="imperial")` | 1–16 day daily forecast: high/low, rain chance + total, wind |
 | `predict_umbrella_needed` | `(location, date)` | **Derived prediction**: umbrella yes/no + confidence + plain-English reasoning |
 | `get_travel_recommendation` | `(location, date)` | **Derived recommendation**: packing advice from temp/rain/wind rules (stretch) |
-| `compare_weather` | `(locations, days=3)` | Side-by-side forecast for 2–5 cities; one bad city doesn't fail the rest (stretch) |
+| `compare_weather` | `(locations, days=3, units="imperial")` | Side-by-side forecast for 2–5 cities with per-city stats and objective `coolest_first` / `least_rainy_first` rankings; one bad city doesn't fail the rest (stretch) |
+
+`units` accepts `"imperial"` (default: °F / mph / inches) or `"metric"`
+(°C / km/h / mm); response key suffixes follow the choice (`high_f` vs
+`high_c`). The two prediction tools stay imperial internally because
+their thresholds are defined in °F/inches.
 
 The two prediction tools apply explicit thresholds rather than echoing
 the API: umbrella when rain chance > 40% (`RAIN_THRESHOLD_PERCENT`, set
@@ -87,6 +96,16 @@ python weather_mcp_server.py           # serves MCP on :8000
 No `.env`, no keys. Sanity-check with
 [MCP Inspector](https://docs.databricks.com/aws/en/agents/mcp-tools/connect-clients)
 against `http://localhost:8000`.
+
+Run the unit tests (no network, no fastmcp needed — works on Python 3.9+):
+
+```bash
+python -m unittest discover tests -v
+```
+
+They cover geocode disambiguation and caching, the retry/backoff and
+User-Agent behavior, date-window validation, WMO code mapping, unit
+selection, the umbrella/travel thresholds, and the comparison rankings.
 
 ### 2. Deploy as a Databricks App
 
@@ -163,6 +182,9 @@ weather-mcp-agent/
 │   ├── weather_agent.py             ← Llama 4 Maverick + MCP tool-calling agent
 │   ├── system_prompt.md             ← agent system prompt
 │   └── agent_config.md              ← agent wiring + tool list + eval prompts
+├── tests/
+│   ├── test_weather_client.py       ← adapter tests (geocode, retry, cache, units, dates)
+│   └── test_server_tools.py         ← threshold + comparison-summary tests (fastmcp stubbed)
 └── demo/
     ├── agent_transcripts.md         ← 5 real agent Q&A transcripts with tool calls
     └── local_tool_verification.md   ← live-API outputs for every tool + error paths

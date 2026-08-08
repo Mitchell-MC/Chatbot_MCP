@@ -61,28 +61,32 @@ def _error(exc: Exception) -> dict:
 
 
 @mcp.tool
-def get_current_weather(location: str) -> dict:
+def get_current_weather(location: str, units: str = "imperial") -> dict:
     """
     Get current weather conditions for a location.
 
     Args:
         location: City name, optionally with region/country to disambiguate,
             e.g. "Chicago" or "Springfield, Illinois" or "Paris, France".
+        units: "imperial" (default: F / mph / inches) or "metric"
+            (C / km/h / mm). Response key suffixes follow the choice
+            (_f/_c, _mph/_kmh, _in/_mm).
 
     Returns:
-        A dict with status, location (resolved place name), as_of (ISO
-        timestamp), temperature_f, feels_like_f, humidity_percent,
-        precipitation_in, conditions (human-readable), wind_speed_mph,
-        and wind_gusts_mph. On failure: status "error" with a message.
+        A dict with status, location (resolved place name), units, as_of
+        (ISO timestamp), temperature, feels-like, humidity_percent,
+        precipitation, conditions (human-readable), wind speed and gusts
+        (keys suffixed per `units`). On failure: status "error" with a
+        message.
     """
     try:
-        return {"status": "success", **weather_client.get_current(location)}
+        return {"status": "success", **weather_client.get_current(location, units)}
     except Exception as exc:
         return _error(exc)
 
 
 @mcp.tool
-def get_forecast(location: str, days: int = 3) -> dict:
+def get_forecast(location: str, days: int = 3, units: str = "imperial") -> dict:
     """
     Get a multi-day daily forecast for a location.
 
@@ -91,15 +95,18 @@ def get_forecast(location: str, days: int = 3) -> dict:
             or "Austin, Texas".
         days: Number of days to forecast, 1-16 (default 3). Values outside
             that range are clamped.
+        units: "imperial" (default: F / mph / inches) or "metric"
+            (C / km/h / mm). Response key suffixes follow the choice.
 
     Returns:
-        A dict with status, location (resolved place name), days, and
-        forecast: a list of per-day dicts with date, conditions, high_f,
-        low_f, precipitation_chance_percent, precipitation_total_in,
-        wind_max_mph, wind_gusts_max_mph. On failure: status "error".
+        A dict with status, location (resolved place name), units, days,
+        and forecast: a list of per-day dicts with date, conditions,
+        high/low temp, precipitation_chance_percent, precipitation total,
+        wind max and gusts (keys suffixed per `units`, e.g. high_f or
+        high_c). On failure: status "error".
     """
     try:
-        return {"status": "success", **weather_client.get_daily_forecast(location, days)}
+        return {"status": "success", **weather_client.get_daily_forecast(location, days, units)}
     except Exception as exc:
         return _error(exc)
 
@@ -227,7 +234,7 @@ def get_travel_recommendation(location: str, date: str) -> dict:
 
 
 @mcp.tool
-def compare_weather(locations: list[str], days: int = 3) -> dict:
+def compare_weather(locations: list[str], days: int = 3, units: str = "imperial") -> dict:
     """
     Compare the forecast across multiple cities side by side.
 
@@ -235,12 +242,19 @@ def compare_weather(locations: list[str], days: int = 3) -> dict:
         locations: 2-5 city names, each optionally with region/country,
             e.g. ["Austin, Texas", "Seattle", "Denver"].
         days: Number of days to compare, 1-16 (default 3).
+        units: "imperial" (default) or "metric"; forecast key suffixes
+            follow the choice.
 
     Returns:
-        A dict with status and comparisons: one entry per location, each
-        either that location's forecast (same shape as get_forecast) or a
-        per-location error if it could not be resolved. Locations that
-        fail do not fail the whole comparison.
+        A dict with status, comparisons (one entry per location - either
+        that location's forecast, same shape as get_forecast, or a
+        per-location error; failures don't sink the whole comparison),
+        and summary: per-location stats (avg high, max precipitation
+        chance, total precipitation) plus two objective rankings -
+        "coolest_first" (ascending average high) and "least_rainy_first"
+        (ascending max precipitation chance, then total precipitation) -
+        so the agent can answer "which city is milder / less rainy"
+        without re-deriving the numbers.
     """
     if not locations or len(locations) < 2:
         return {
@@ -252,13 +266,67 @@ def compare_weather(locations: list[str], days: int = 3) -> dict:
     for loc in locations[:5]:
         try:
             comparisons.append(
-                {"status": "success", **weather_client.get_daily_forecast(loc, days)}
+                {"status": "success", **weather_client.get_daily_forecast(loc, days, units)}
             )
         except Exception as exc:
             entry = _error(exc)
             entry["location_requested"] = loc
             comparisons.append(entry)
-    return {"status": "success", "comparisons": comparisons}
+    return {
+        "status": "success",
+        "comparisons": comparisons,
+        "summary": _comparison_summary(comparisons, units),
+    }
+
+
+def _comparison_summary(comparisons: list, units: str) -> dict:
+    """Per-location stats + objective rankings for successful comparisons."""
+    suffix = "c" if (units or "").strip().lower() == "metric" else "f"
+    precip_suffix = "mm" if suffix == "c" else "in"
+    high_key = f"high_{suffix}"
+    precip_key = f"precipitation_total_{precip_suffix}"
+
+    stats = []
+    for comp in comparisons:
+        if comp.get("status") != "success":
+            continue
+        forecast = comp.get("forecast") or []
+        highs = [d[high_key] for d in forecast if d.get(high_key) is not None]
+        chances = [
+            d["precipitation_chance_percent"]
+            for d in forecast
+            if d.get("precipitation_chance_percent") is not None
+        ]
+        totals = [d[precip_key] for d in forecast if d.get(precip_key) is not None]
+        stats.append(
+            {
+                "location": comp.get("location"),
+                f"avg_high_{suffix}": round(sum(highs) / len(highs), 1) if highs else None,
+                "max_precipitation_chance_percent": max(chances) if chances else None,
+                f"total_precipitation_{precip_suffix}": round(sum(totals), 3) if totals else None,
+            }
+        )
+
+    def _num(value, fallback):
+        return value if value is not None else fallback
+
+    return {
+        "stats": stats,
+        "coolest_first": [
+            s["location"]
+            for s in sorted(stats, key=lambda s: _num(s[f"avg_high_{suffix}"], float("inf")))
+        ],
+        "least_rainy_first": [
+            s["location"]
+            for s in sorted(
+                stats,
+                key=lambda s: (
+                    _num(s["max_precipitation_chance_percent"], float("inf")),
+                    _num(s[f"total_precipitation_{precip_suffix}"], float("inf")),
+                ),
+            )
+        ],
+    }
 
 
 if __name__ == "__main__":
