@@ -110,17 +110,43 @@ connection steps, the tool list, and evaluation prompts, and
 prompt (tool-selection rules, error handling, anti-hallucination
 guardrails).
 
+## The agent
+
+Agent Bricks' Supervisor Agent API is gated off on trial workspaces
+("Supervisor Agent is not available in trial"), so the agent is
+implemented as [`agent/weather_agent.py`](agent/weather_agent.py) — the
+same loop Agent Bricks runs, built directly on workspace primitives:
+
+- LLM: the `databricks-llama-4-maverick` pay-per-token serving endpoint
+  (OpenAI-style tool calling),
+- Tools: discovered live from the deployed MCP app via `tools/list` and
+  executed via `tools/call` (streamable HTTP),
+- System prompt: [`agent/system_prompt.md`](agent/system_prompt.md),
+  plus the current date and the exact forecastable date range.
+
+One `databricks auth token` OAuth token authenticates both the serving
+endpoint and the Databricks App. Run it:
+
+```bash
+cd agent
+python weather_agent.py "Will it rain in Chicago tomorrow?"   # one-shot
+python weather_agent.py                                        # REPL
+```
+
+On a non-trial workspace, the same MCP app plugs straight into Agent
+Bricks instead — see [`agent/agent_config.md`](agent/agent_config.md).
+
 ## Demonstrating the agent
 
+- [`demo/agent_transcripts.md`](demo/agent_transcripts.md) — **5 real
+  agent transcripts** (2026-08-08): umbrella prediction with date
+  resolution, packing advice, a Seattle-vs-Denver comparison, the
+  unknown-location guardrail, and the beyond-forecast-horizon refusal.
+  Tool calls and results are captured unedited.
 - [`demo/local_tool_verification.md`](demo/local_tool_verification.md) —
-  real outputs from every tool against the live Open-Meteo API
-  (2026-08-08), including the umbrella-yes / umbrella-no cases and all
-  three error paths (unknown location, malformed date, date beyond the
-  16-day window).
-- Agent Bricks chat screenshots (≥3 natural-language questions with the
-  agent's tool calls + answers) go in `demo/` after deploying the agent
-  in the workspace — the evaluation prompts in `agent/agent_config.md`
-  are the questions to use.
+  raw outputs from every tool against the live Open-Meteo API, including
+  the umbrella-yes / umbrella-no cases and all three error paths
+  (unknown location, malformed date, date beyond the 16-day window).
 
 ## Files
 
@@ -134,8 +160,10 @@ weather-mcp-agent/
 │   ├── app.yaml                     ← Databricks App config (thresholds via env)
 │   └── requirements.txt
 ├── agent/
-│   ├── system_prompt.md             ← Agent Bricks system prompt
-│   └── agent_config.md              ← MCP registration + tool list + eval prompts
+│   ├── weather_agent.py             ← Llama 4 Maverick + MCP tool-calling agent
+│   ├── system_prompt.md             ← agent system prompt
+│   └── agent_config.md              ← agent wiring + tool list + eval prompts
 └── demo/
+    ├── agent_transcripts.md         ← 5 real agent Q&A transcripts with tool calls
     └── local_tool_verification.md   ← live-API outputs for every tool + error paths
 ```
