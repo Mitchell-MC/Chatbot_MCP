@@ -6,6 +6,12 @@ weather-forecast tools, deployed as a Databricks App, wired to a
 Databricks Agent Bricks agent that answers natural-language weather
 questions and makes simple predictions/recommendations.
 
+**Deployed MCP server (Databricks App):**
+`https://weather-mcp-7474652845909285.aws.databricksapps.com` — MCP
+endpoint at `/mcp` (streamable HTTP), deployed 2026-08-08 via
+`databricks apps create weather-mcp` + `databricks apps deploy`, all 5
+tools verified over the wire.
+
 ## Weather API + auth method
 
 **[Open-Meteo](https://open-meteo.com/)** — no signup, no API key
